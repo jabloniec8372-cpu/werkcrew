@@ -1,0 +1,45 @@
+{
+  "contract_version": "website-intake-v1",
+  "client_submission_id": "11111111-2222-4333-8444-555555555555",
+  "intake_source": "WEBSITE",
+  "submitted_at_client": "2026-09-11T10:30:00.000Z",
+  "client": {
+    "full_name": "Jane Customer",
+    "phone": "+49 170 0000000",
+    "email": "jane@example.com",
+    "preferred_contact_channel": "PHONE"
+  },
+  "job": {
+    "address": "Example Str. 1",
+    "city": "Berlin",
+    "postal_code": "10115",
+    "services": [
+      {
+        "sku": "tile.wall",
+        "name": "Wall tiling",
+        "quantity": 20,
+        "unit": "m²"
+      }
+    ],
+    "description": "Retile bathroom walls.",
+    "desired_start_date": "2026-09-20",
+    "hard_deadline": null,
+    "flexibility": "FLEXIBLE",
+    "delivery_preference": "NO_PREFERENCE",
+    "materials": "WERKCREW",
+    "known_issues": [],
+    "access_note": null,
+    "additional_notes": null
+  },
+  "evidence": {
+    "photo_file_names": [],
+    "photo_count": 0
+  },
+  "indicative_estimate": {
+    "low_eur": 1100,
+    "high_eur": 1300,
+    "partial": false,
+    "pending_services": []
+  },
+  "consent": true
+}

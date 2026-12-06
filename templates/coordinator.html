@@ -1,0 +1,404 @@
+{% extends "base.html" %}
+{% block title %}Koordynator — WERKcrew AI DEMO{% endblock %}
+{% block content %}
+  {% if snapshot.post_visit_validation %}
+    {% set current_missing = snapshot.post_visit_validation.remaining_missing_information %}
+    {% set current_risks = snapshot.post_visit_validation.unresolved_risks %}
+  {% elif snapshot.initial_assessment %}
+    {% set current_missing = snapshot.initial_assessment.missing_information %}
+    {% set current_risks = snapshot.initial_assessment.detected_risks %}
+  {% else %}
+    {% set current_missing = snapshot.current_job_request.missing_information %}
+    {% set current_risks = snapshot.current_job_request.reported_risks %}
+  {% endif %}
+  {% set owner_gate = snapshot.pending_owner_gate %}
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Ekran koordynatora / właściciela</p>
+      <h1>{{ snapshot.current_job_request.title }}</h1>
+      <p>{{ snapshot.current_job_request.description }}</p>
+    </div>
+    <span class="status" data-workflow-state="{{ snapshot.workflow_state }}">
+      {{ snapshot.workflow_state }}
+    </span>
+  </section>
+
+  <section class="metrics" aria-label="Podsumowanie zlecenia">
+    <article class="metric" data-metric="initial-decision">
+      <span>Wynik początkowy M1</span>
+      <strong>{{ snapshot.initial_assessment.decision if snapshot.initial_assessment else "NOT_ASSESSED" }}</strong>
+    </article>
+    <article class="metric" data-metric="initial-missing">
+      <span>Początkowe braki (M1)</span>
+      <strong>{{ snapshot.initial_assessment.missing_information | length if snapshot.initial_assessment else "-" }}</strong>
+    </article>
+    <article class="metric" data-metric="initial-risks">
+      <span>Początkowe ryzyka (M1)</span>
+      <strong>{{ snapshot.initial_assessment.detected_risks | length if snapshot.initial_assessment else "-" }}</strong>
+    </article>
+    <article class="metric" data-metric="current-missing">
+      <span>Aktualne nierozwiązane braki</span>
+      <strong>{{ current_missing | length }}</strong>
+    </article>
+    <article class="metric" data-metric="current-risks">
+      <span>Aktualne nierozwiązane ryzyka</span>
+      <strong>{{ current_risks | length }}</strong>
+    </article>
+    <article class="metric" data-metric="current-workflow">
+      <span>Aktualny workflow</span>
+      <strong>{{ snapshot.workflow_state }}</strong>
+    </article>
+  </section>
+
+  <section class="card agent-panel" data-agent-status="{{ agent_state.status }}">
+    <div class="agent-heading">
+      <div>
+        <p class="eyebrow">Prawdziwa orkiestracja Strands + {{ model_provider_label }}</p>
+        <h2>WERKcrew Agent</h2>
+      </div>
+      <span class="status">{{ agent_state.status }}</span>
+    </div>
+    <div class="agent-summary">
+      <div><span>Aktualny workflow</span><strong>{{ snapshot.workflow_state }}</strong></div>
+      <div><span>Ostatnia akcja</span><strong>{{ agent_state.last_action }}</strong></div>
+      <div><span>Agent czeka na</span><strong>{{ agent_state.waiting_for }}</strong></div>
+    </div>
+    {% if agent_state.last_public_message %}
+      <p class="agent-message">{{ agent_state.last_public_message }}</p>
+    {% endif %}
+    {% if not snapshot.owner_decision and not (owner_gate and owner_gate.status in ["PENDING", "RESUMING"]) %}
+      <form method="post" action="{{ url_for('run_demo_agent') }}">
+        <button class="primary" type="submit">
+          {% if agent_state.status == "WAITING_FOR_FIELD_REPORT" %}Wznów WERKcrew Agent{% else %}Uruchom WERKcrew Agent{% endif %}
+        </button>
+      </form>
+    {% endif %}
+
+    <h3>Activity timeline</h3>
+    <p class="hint">Publiczny audyt wywołań narzędzi — bez prywatnego toku rozumowania modelu.</p>
+    {% if agent_state.timeline %}
+      <ol class="agent-timeline">
+        {% for entry in agent_state.timeline %}
+          <li>
+            <time datetime="{{ entry.timestamp.isoformat() }}">{{ entry.timestamp.strftime('%Y-%m-%d %H:%M:%S UTC') }}</time>
+            <div class="agent-flow">
+              <span>AGENT<br><strong>{{ entry.action }}</strong></span>
+              <span aria-hidden="true">→</span>
+              <span>TOOL<br><strong>{{ entry.tool or "—" }}</strong></span>
+              <span aria-hidden="true">→</span>
+              <span>RESULT<br><strong>{{ entry.public_result }}</strong></span>
+              <span aria-hidden="true">→</span>
+              <span>NEXT STATE<br><strong>{{ entry.workflow_state }}</strong></span>
+            </div>
+            <p>{{ entry.rationale }}</p>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p>Brak aktywności. Agent nie wykonał jeszcze żadnego toola.</p>
+    {% endif %}
+  </section>
+
+  <div class="two-column">
+    <section class="card">
+      <h2>Zlecenie</h2>
+      <dl class="details">
+        <dt>ID</dt><dd>{{ snapshot.current_job_request.id }}</dd>
+        <dt>Adres</dt><dd>{{ snapshot.current_job_request.site_address }}</dd>
+        <dt>Planowany start</dt><dd>{{ snapshot.current_job_request.desired_start_date }}</dd>
+      </dl>
+      <h3>Wymagania</h3>
+      <ul>
+        {% for requirement in snapshot.current_job_request.requirements %}
+          <li>
+            {{ requirement.description }} —
+            {% if requirement.quantity %}{{ requirement.quantity }} {{ requirement.unit }}{% else %}brak pomiaru{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Oględziny</h2>
+      {% if not snapshot.site_visit %}
+        {% if snapshot.initial_assessment %}
+          <p>Reguła M1 wymaga oględzin. Zadanie nie zostało jeszcze utworzone.</p>
+        {% else %}
+          <p>Zlecenie oczekuje na deterministyczną ocenę M1.</p>
+        {% endif %}
+        <form method="post" action="{{ url_for('create_demo_site_visit') }}">
+          <button class="primary" type="submit">Utwórz i przydziel oględziny</button>
+        </form>
+      {% else %}
+        <dl class="details">
+          <dt>Przydział</dt>
+          <dd>{{ snapshot.assigned_employee.name if snapshot.assigned_employee else "Brak automatycznego przydziału" }}</dd>
+          <dt>Termin</dt><dd>{{ snapshot.site_visit.scheduled_at or "Nieustalony" }}</dd>
+          <dt>Komunikat</dt><dd>{{ snapshot.assignment_message }}</dd>
+        </dl>
+        <a class="button primary" href="{{ url_for('field_view') }}">Otwórz WERKcrew Field</a>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if snapshot.site_visit %}
+    <section class="card">
+      {% if snapshot.post_visit_validation %}
+        <h2>Brief oględzin / stan początkowy</h2>
+        <p class="hint">
+          Historyczny zapis braków i ryzyk, które skierowały zlecenie na oględziny.
+        </p>
+      {% else %}
+        <h2>Brief dla osoby wykonującej oględziny</h2>
+      {% endif %}
+      <div class="two-column compact">
+        <div>
+          <h3>Początkowe brakujące informacje</h3>
+          <ul>{% for item in snapshot.site_visit.brief.missing_information %}<li>{{ item }}</li>{% endfor %}</ul>
+        </div>
+        <div>
+          <h3>Początkowo wykryte ryzyka</h3>
+          <ul>{% for item in snapshot.site_visit.brief.detected_risks %}<li>{{ item }}</li>{% endfor %}</ul>
+        </div>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if snapshot.post_visit_validation %}
+    <section class="card result {{ 'success' if snapshot.post_visit_validation.ready_for_planning else 'warning' }}">
+      <h2>Wynik ponownej walidacji</h2>
+      <p class="large-state">{{ snapshot.post_visit_validation.workflow_state }}</p>
+      <p>{{ snapshot.post_visit_validation.rationale }}</p>
+      {% if snapshot.post_visit_validation.remaining_missing_information %}
+        <h3>Pozostałe braki</h3>
+        <ul>{% for item in snapshot.post_visit_validation.remaining_missing_information %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if snapshot.post_visit_validation.unresolved_risks %}
+        <h3>Nierozwiązane ryzyka</h3>
+        <ul>{% for item in snapshot.post_visit_validation.unresolved_risks %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if snapshot.workflow_state == "READY_FOR_PLANNING" and not snapshot.planning_result %}
+    <section class="card planning-callout">
+      <h2>Planowanie zasobów M3</h2>
+      <p>
+        Dane po oględzinach są kompletne. Planner może teraz sprawdzić skille,
+        dostępność, kolejność prac oraz pojazdy i przygotować wyłącznie wykonalne warianty.
+      </p>
+      <form method="post" action="{{ url_for('generate_demo_plans') }}">
+        <button class="primary" type="submit">Wygeneruj warianty realizacji</button>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if snapshot.planning_result %}
+    <section class="card">
+      <h2>Warianty realizacji</h2>
+      <p class="hint">
+        Wynik reguły {{ snapshot.planning_result.rule_version }}. Warianty oczekują na
+        przegląd właściciela i nie są automatycznie zatwierdzone.
+      </p>
+      {% if snapshot.planning_result.plans %}
+        <div class="plan-grid">
+          {% for plan in snapshot.planning_result.plans %}
+            <article class="plan-card" data-plan-label="{{ plan.label }}">
+              <h3>{{ plan.label }}</h3>
+              <dl class="details">
+                <dt>Start</dt><dd>{{ plan.start_at }}</dd>
+                <dt>Koniec</dt><dd>{{ plan.end_at }}</dd>
+                <dt>Zespół</dt>
+                <dd>
+                  {% for employee_id in plan.employee_ids %}
+                    {{ snapshot.employee_name(employee_id) }}{% if not loop.last %}, {% endif %}
+                  {% endfor %}
+                </dd>
+                <dt>Pojazdy</dt>
+                <dd>
+                  {% if plan.vehicle_ids %}
+                    {% for vehicle_id in plan.vehicle_ids %}
+                      {{ snapshot.vehicle_name(vehicle_id) }}{% if not loop.last %}, {% endif %}
+                    {% endfor %}
+                  {% else %}
+                    Nie są wymagane
+                  {% endif %}
+                </dd>
+              </dl>
+              <h4>Kolejność i przydziały</h4>
+              <ol class="schedule">
+                {% for assignment in plan.assignments %}
+                  <li>
+                    <strong>{{ assignment.work_item_name }}</strong><br>
+                    {{ snapshot.employee_name(assignment.employee_id) }} ·
+                    {{ assignment.start_at }}–{{ assignment.end_at }}
+                    {% if assignment.vehicle_id %}
+                      · {{ snapshot.vehicle_name(assignment.vehicle_id) }}
+                    {% endif %}
+                  </li>
+                {% endfor %}
+              </ol>
+              <h4>Uzasadnienie</h4>
+              <p>{{ plan.rationale }}</p>
+              <h4>Ograniczenia</h4>
+              <ul>
+                {% for limitation in plan.limitations %}<li>{{ limitation }}</li>{% endfor %}
+              </ul>
+            </article>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% if snapshot.planning_result.inability_reasons %}
+        <h3>Ograniczenia wyniku</h3>
+        <ul>
+          {% for reason in snapshot.planning_result.inability_reasons %}<li>{{ reason }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+
+    <section class="card trace">
+      <h2>Dlaczego nie inni?</h2>
+      <p class="hint">Najważniejsze odrzucenia z deterministycznego decision trace DEMO.</p>
+      {% if snapshot.planning_rejections %}
+        <ul>
+          {% for entry in snapshot.planning_rejections[:12] %}
+            <li>
+              <strong>{{ entry.candidate_name }}</strong> / {{ entry.work_item_name }}:
+              {{ entry.reason }} <span class="reason-code">{{ entry.reason_code }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>Brak odrzuceń w tym przebiegu.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if snapshot.planning_result and snapshot.planning_result.plans %}
+    <section class="card pricing" data-pricing-classification="{{ snapshot.pricing_context.data_classification }}">
+      <h2>Deterministyczna wycena wariantów M5</h2>
+      <p class="hint">
+        Deterministyczna estymacja kosztu na jawnych danych syntetycznych.
+        Klasyfikacja: <strong>{{ snapshot.pricing_context.data_classification }}</strong>.
+      </p>
+      {% if not snapshot.pricing_results %}
+        <p>Warianty M3 są gotowe do przekazania do pricingu.</p>
+        <form method="post" action="{{ url_for('calculate_demo_pricing') }}">
+          <button class="primary" type="submit">Oblicz wycenę wariantów</button>
+        </form>
+      {% else %}
+        <div class="pricing-grid">
+          {% for plan in snapshot.planning_result.plans %}
+            {% set pricing = snapshot.pricing_result_for(plan.id) %}
+            <article class="pricing-card {{ 'complete' if pricing and pricing.status == 'COMPLETE' else 'incomplete' }}"
+                     data-pricing-plan="{{ plan.label }}"
+                     data-pricing-status="{{ pricing.status if pricing else 'INCOMPLETE' }}">
+              <h3>{{ plan.label }} — {{ pricing.status if pricing else "INCOMPLETE" }}</h3>
+              {% if pricing %}
+                <h4>Kategorie kosztów</h4>
+                <dl class="details">
+                  {% for item in pricing.category_totals %}
+                    <dt>{{ item.category }}</dt><dd>{{ item.total }} {{ pricing.pricing_policy.currency }}</dd>
+                  {% endfor %}
+                </dl>
+                {% if pricing.status == "COMPLETE" or pricing.status == "REVIEW_REQUIRED" %}
+                  <h4>Podsumowanie</h4>
+                  <dl class="details">
+                    <dt>Direct cost</dt><dd>{{ pricing.direct_cost }} EUR</dd>
+                    <dt>Overhead</dt><dd>{{ pricing.overhead_amount }} EUR</dd>
+                    <dt>Risk reserve</dt><dd>{{ pricing.risk_reserve_amount }} EUR</dd>
+                    <dt>Szacowany koszt firmy — dane demonstracyjne</dt><dd>{{ pricing.modeled_company_cost }} EUR</dd>
+                    <dt>Rekomendowana cena netto DEMO</dt><dd>{{ pricing.recommended_net_price }} EUR</dd>
+                    <dt>Tax treatment</dt><dd>{{ pricing.tax_treatment }}</dd>
+                    <dt>VAT DEMO</dt><dd>{{ pricing.tax_amount if pricing.tax_amount is not none else "manual review" }}{% if pricing.tax_amount is not none %} EUR{% endif %}</dd>
+                    <dt>Cena brutto DEMO</dt><dd>{{ pricing.gross_price if pricing.gross_price is not none else "manual review" }}{% if pricing.gross_price is not none %} EUR{% endif %}</dd>
+                    <dt>Expected margin rate</dt><dd>{{ pricing.pricing_policy.target_margin_rate }}</dd>
+                    <dt>Data classification</dt><dd>{{ pricing.data_classification }}</dd>
+                  </dl>
+                {% endif %}
+                {% if pricing.issues %}
+                  <h4>Wymagane dane / manual review</h4>
+                  <ul>
+                    {% for issue in pricing.issues %}
+                      <li><strong>{{ issue.code }}</strong>: {{ issue.description }}</li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+              {% else %}
+                <p>Brak zapisanego wyniku pricingu dla wariantu.</p>
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+        {% if snapshot.pricing_comparison %}
+          <div class="pricing-comparison" data-variants-comparable="true">
+            <h3>Deterministyczne porównanie A/B</h3>
+            <dl class="details">
+              <dt>Różnica modeled company cost</dt><dd>{{ snapshot.pricing_comparison.modeled_company_cost_difference }} EUR</dd>
+              <dt>Różnica ceny netto</dt><dd>{{ snapshot.pricing_comparison.recommended_net_price_difference }} EUR</dd>
+              <dt>Największy cost driver</dt><dd>{{ snapshot.pricing_comparison.largest_cost_driver }} ({{ snapshot.pricing_comparison.largest_cost_driver_difference }} EUR)</dd>
+            </dl>
+          </div>
+        {% elif snapshot.pricing_results %}
+          <p class="not-comparable" data-variants-comparable="false">
+            Warianty nie są jeszcze porównywalne. Owner gate pozostaje zamknięty.
+          </p>
+          <form method="post" action="{{ url_for('calculate_demo_pricing') }}">
+            <button class="primary" type="submit">Przelicz po uzupełnieniu danych</button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if owner_gate and owner_gate.status == "PENDING" and owner_gate.interrupt_id and not snapshot.owner_decision %}
+    <section class="card owner-gate" data-owner-gate-status="PENDING" data-owner-gate-id="{{ owner_gate.gate_id }}">
+      <h2>Decyzja właściciela — realny Strands interrupt</h2>
+      <p>
+        Agent został zatrzymany przez <code>ToolContext.interrupt</code>. Ceny i
+        warianty powyżej pochodzą bezpośrednio z zapisanych wyników pricingu M5.
+      </p>
+      <div class="owner-actions">
+        {% for plan in snapshot.planning_result.plans %}
+          {% if plan.id in owner_gate.eligible_plan_ids %}
+            <form method="post" action="{{ url_for('submit_owner_decision') }}">
+              <input type="hidden" name="gate_id" value="{{ owner_gate.gate_id }}">
+              <input type="hidden" name="action" value="APPROVE_PLAN">
+              <input type="hidden" name="plan_id" value="{{ plan.id }}">
+              <button class="primary" type="submit">Approve {{ plan.label }}</button>
+            </form>
+          {% endif %}
+        {% endfor %}
+        <form method="post" action="{{ url_for('submit_owner_decision') }}">
+          <input type="hidden" name="gate_id" value="{{ owner_gate.gate_id }}">
+          <input type="hidden" name="action" value="REJECT_ALL">
+          <button class="secondary" type="submit">Reject all plans</button>
+        </form>
+      </div>
+      <p class="hint">
+        Coordinator UI przekazuje tylko gate ID, action i opcjonalny plan ID.
+        Decyzja nie tworzy ani nie wysyła oferty.
+      </p>
+    </section>
+  {% endif %}
+
+  {% if snapshot.owner_decision %}
+    <section class="card result success" data-owner-decision="{{ snapshot.owner_decision.action }}">
+      <h2>Zapisana decyzja właściciela</h2>
+      <dl class="details">
+        <dt>Action</dt><dd>{{ snapshot.owner_decision.action }}</dd>
+        <dt>Selected plan</dt><dd>{{ snapshot.owner_decision.selected_plan_id or "—" }}</dd>
+        <dt>Decided at</dt><dd>{{ snapshot.owner_decision.decided_at }}</dd>
+        <dt>Actor role</dt><dd>{{ snapshot.owner_decision.actor_role }}</dd>
+        <dt>Source</dt><dd>{{ snapshot.owner_decision.source }}</dd>
+        <dt>WorkflowState</dt><dd>{{ snapshot.workflow_state }}</dd>
+      </dl>
+      <p class="hint">M6 kończy się na zapisie decyzji. Oferta nie została utworzona ani wysłana.</p>
+    </section>
+  {% endif %}
+
+  <form class="reset" method="post" action="{{ url_for('reset_demo_workflow') }}">
+    <button class="secondary" type="submit">Resetuj scenariusz DEMO</button>
+  </form>
+{% endblock %}
